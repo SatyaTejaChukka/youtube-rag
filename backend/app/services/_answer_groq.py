@@ -23,15 +23,24 @@ def _get_client(api_key: str) -> Any:
     return _clients[api_key]
 
 
-async def generate_answer(question: str, chunks: list[dict], api_key: str) -> dict:
+async def generate_answer(
+    question: str,
+    chunks: list[dict],
+    api_key: str,
+    model: str | None = None,
+    temperature: float | None = None,
+) -> dict:
     if not chunks:
         return {"answer": NOT_FOUND_ANSWER, "sources": []}
 
+    target_model = model.strip() if model and model.strip() else settings.groq_model
+    target_temp = temperature if temperature is not None else 0.3
+
     client = _get_client(api_key)
     response = await client.chat.completions.create(
-        model=settings.groq_model,
+        model=target_model,
         max_tokens=1024,
-        temperature=0.3,
+        temperature=target_temp,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": build_user_message(question, chunks)},
@@ -42,16 +51,23 @@ async def generate_answer(question: str, chunks: list[dict], api_key: str) -> di
 
 
 async def generate_answer_stream(
-    question: str, chunks: list[dict], api_key: str
+    question: str,
+    chunks: list[dict],
+    api_key: str,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> AsyncGenerator[str, None]:
     if not chunks:
         return
 
+    target_model = model.strip() if model and model.strip() else settings.groq_model
+    target_temp = temperature if temperature is not None else 0.3
+
     client = _get_client(api_key)
     response = await client.chat.completions.create(
-        model=settings.groq_model,
+        model=target_model,
         max_tokens=1024,
-        temperature=0.3,
+        temperature=target_temp,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": build_user_message(question, chunks)},

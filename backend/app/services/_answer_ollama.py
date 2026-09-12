@@ -33,10 +33,17 @@ def _get_async_client() -> Any:
     return _async_client
 
 
-def _chat_sync(question: str, chunks: list[dict]) -> str:
+def _chat_sync(
+    question: str,
+    chunks: list[dict],
+    model: str | None = None,
+    temperature: float | None = None,
+) -> str:
+    target_model = model.strip() if model and model.strip() else settings.ollama_model
+    target_temp = temperature if temperature is not None else 0.3
     response = _get_client().chat(
-        model=settings.ollama_model,
-        options={"temperature": 0.3, "num_predict": 1024},
+        model=target_model,
+        options={"temperature": target_temp, "num_predict": 1024},
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": build_user_message(question, chunks)},
@@ -45,24 +52,37 @@ def _chat_sync(question: str, chunks: list[dict]) -> str:
     return response["message"]["content"]
 
 
-async def generate_answer(question: str, chunks: list[dict]) -> dict:
+async def generate_answer(
+    question: str,
+    chunks: list[dict],
+    model: str | None = None,
+    temperature: float | None = None,
+) -> dict:
     if not chunks:
         return {"answer": NOT_FOUND_ANSWER, "sources": []}
 
-    answer_text = await asyncio.to_thread(partial(_chat_sync, question, chunks))
+    answer_text = await asyncio.to_thread(
+        partial(_chat_sync, question, chunks, model, temperature)
+    )
     return answer_payload(answer_text, chunks)
 
 
 async def generate_answer_stream(
-    question: str, chunks: list[dict]
+    question: str,
+    chunks: list[dict],
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> AsyncGenerator[str, None]:
     if not chunks:
         return
 
+    target_model = model.strip() if model and model.strip() else settings.ollama_model
+    target_temp = temperature if temperature is not None else 0.3
+
     client = _get_async_client()
     response = await client.chat(
-        model=settings.ollama_model,
-        options={"temperature": 0.3, "num_predict": 1024},
+        model=target_model,
+        options={"temperature": target_temp, "num_predict": 1024},
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": build_user_message(question, chunks)},

@@ -17,7 +17,7 @@ def test_ask_question_prefixes_query_for_bge(monkeypatch):
         captured["text"] = text
         return [0.1, 0.2]
 
-    async def fake_retrieve_chunks(query_embedding, source_id, top_k):
+    async def fake_retrieve_chunks(query_text, query_embedding, source_id, db, reranker_type=None, top_k=None):
         captured["embedding"] = query_embedding
         captured["source_id"] = source_id
         captured["top_k"] = top_k
@@ -62,7 +62,7 @@ def test_ask_question_stream(monkeypatch):
         captured["text"] = text
         return [0.1, 0.2]
 
-    async def fake_retrieve_chunks(query_embedding, source_id, top_k):
+    async def fake_retrieve_chunks(query_text, query_embedding, source_id, db, reranker_type=None, top_k=None):
         captured["embedding"] = query_embedding
         captured["source_id"] = source_id
         captured["top_k"] = top_k
