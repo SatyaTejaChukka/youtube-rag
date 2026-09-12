@@ -2,11 +2,18 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.api_models import SourceSummary, VideoChunk
-from app.services.metadata_store import delete_source_data, get_source_with_videos, get_video_chunks
+from app.models.api_models import SourceListItem, SourceSummary, VideoChunk
+from app.services.metadata_store import delete_source_data, get_source_with_videos, get_video_chunks, list_sources
 
 
 router = APIRouter()
+
+
+@router.get("/", response_model=list[SourceListItem])
+async def get_all_sources(
+    db: AsyncSession = Depends(get_db),
+) -> list[SourceListItem]:
+    return await list_sources(db)
 
 
 @router.get("/{source_id}", response_model=SourceSummary)

@@ -8,7 +8,7 @@ class Settings(BaseSettings):
 
     llm_provider: Literal["groq", "ollama"] = "groq"
     groq_api_key: str = ""
-    groq_model: str = "llama-3.1-8b-instant"
+    groq_model: str = "qwen/qwen3.8-27b"
     ollama_model: str = "llama3.2"
     ollama_base_url: str = "http://localhost:11434"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
@@ -16,9 +16,10 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:5173"
     chroma_persist_dir: str = "./chroma_db"
     sqlite_db_path: str = "./app.db"
-    chunk_size_tokens: int = 500
-    chunk_overlap_tokens: int = 50
-    retrieval_top_k: int = 8
+    chunk_size_tokens: int = 150
+    chunk_overlap_tokens: int = 30
+    parent_chunk_size: int = 700
+    retrieval_top_k: int = 4
 
 
 settings = Settings()

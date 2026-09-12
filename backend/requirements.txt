@@ -17,3 +17,4 @@ numpy<2.0
 youtube-transcript-api==0.6.2
 tiktoken==0.7.0
 pytest==8.2.2
+flashrank==0.2.8

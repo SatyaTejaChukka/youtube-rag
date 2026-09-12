@@ -58,19 +58,37 @@ def _pick_auto_caption_track(automatic_captions: dict[str, list[dict]]) -> str |
     if not automatic_captions:
         return None
 
-    for language_code in ("en", "en-US", "en-GB"):
-        tracks = automatic_captions.get(language_code)
+    # Preferred languages in order
+    for lang in ("en", "en-orig", "en-US", "en-GB"):
+        tracks = automatic_captions.get(lang)
         if tracks:
+            # Prefer json3 format
+            for track in tracks:
+                if track.get("ext") == "json3" and track.get("url"):
+                    return track["url"]
             for track in tracks:
                 if track.get("url"):
                     return track["url"]
 
-    for language_code, tracks in automatic_captions.items():
-        if not language_code.startswith("en"):
-            continue
-        for track in tracks:
-            if track.get("url"):
-                return track["url"]
+    # Any English variant
+    for lang, tracks in automatic_captions.items():
+        if lang.startswith("en") and tracks:
+            for track in tracks:
+                if track.get("ext") == "json3" and track.get("url"):
+                    return track["url"]
+            for track in tracks:
+                if track.get("url"):
+                    return track["url"]
+
+    # Fallback to any available language track
+    for lang, tracks in automatic_captions.items():
+        if tracks:
+            for track in tracks:
+                if track.get("ext") == "json3" and track.get("url"):
+                    return track["url"]
+            for track in tracks:
+                if track.get("url"):
+                    return track["url"]
 
     return None
 
@@ -110,7 +128,7 @@ def _fetch_auto_generated_transcript_sync(video_id: str) -> list[dict] | None:
             "skip_download": True,
             "writeautomaticsub": True,
             "writesubtitles": True,
-            "subtitleslangs": ["en"],
+            "subtitleslangs": ["en", "en.*", ".*"],
             "subtitlesformat": "json3",
             "outtmpl": os.path.join(tmpdir, "%(id)s"),
             "source_address": "0.0.0.0",
@@ -120,12 +138,17 @@ def _fetch_auto_generated_transcript_sync(video_id: str) -> list[dict] | None:
                 opts["cookiefile"] = path
                 break
 
-        # Inject Chrome impersonation to bypass SSL/TLS blocking on datacenter IPs
+        # Inject Chrome impersonation only if dependencies are present and supported
+        opts.pop("impersonate", None)
         try:
+            import curl_cffi
             from yt_dlp.networking.impersonate import ImpersonateTarget
-            opts["impersonate"] = ImpersonateTarget.from_str("chrome-110")
+            target = ImpersonateTarget.from_str("chrome-110")
+            with yt_dlp.YoutubeDL({"impersonate": target, "quiet": True}) as _test:
+                pass
+            opts["impersonate"] = target
         except Exception:
-            pass
+            opts.pop("impersonate", None)
 
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)

@@ -22,12 +22,17 @@ def _run_ydl(url: str, opts: dict) -> dict:
             opts["cookiefile"] = path
             break
             
-    # Inject Chrome impersonation to bypass SSL/TLS blocking on datacenter IPs
+    # Inject Chrome impersonation only if dependencies are present and supported
+    opts.pop("impersonate", None)
     try:
+        import curl_cffi
         from yt_dlp.networking.impersonate import ImpersonateTarget
-        opts["impersonate"] = ImpersonateTarget.from_str("chrome-110")
+        target = ImpersonateTarget.from_str("chrome-110")
+        with yt_dlp.YoutubeDL({"impersonate": target, "quiet": True}) as _test:
+            pass
+        opts["impersonate"] = target
     except Exception:
-        pass
+        opts.pop("impersonate", None)
 
     with yt_dlp.YoutubeDL(opts) as ydl:
         return ydl.extract_info(url, download=False)

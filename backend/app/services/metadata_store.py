@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.db_models import Chunk, Source, Video
@@ -86,6 +86,9 @@ async def save_chunks(db: AsyncSession, chunks: list[dict]) -> None:
             end_seconds=item["end_seconds"],
             text=item["text"],
             youtube_url=item["youtube_url"],
+            parent_text=item.get("parent_text", item["text"]),
+            parent_start_seconds=item.get("parent_start_seconds", item["start_seconds"]),
+            parent_end_seconds=item.get("parent_end_seconds", item["end_seconds"]),
         )
         await db.merge(chunk)
     await db.commit()
@@ -119,6 +122,49 @@ async def get_source_with_videos(db: AsyncSession, source_id: str) -> dict | Non
             for video in videos
         ],
     }
+
+
+async def list_sources(db: AsyncSession) -> list[dict]:
+    result = await db.execute(select(Source).order_by(Source.last_indexed_at.desc()))
+    sources = result.scalars().all()
+    if not sources:
+        return []
+
+    source_ids = [s.id for s in sources]
+
+    # Fetch representative thumbnails (first thumbnail per source)
+    vid_res = await db.execute(
+        select(Video.source_id, Video.thumbnail_url)
+        .where(Video.source_id.in_(source_ids), Video.thumbnail_url.isnot(None), Video.thumbnail_url != "")
+    )
+    first_thumbs: dict[str, str] = {}
+    for sid, thumb in vid_res.all():
+        if sid not in first_thumbs and thumb:
+            first_thumbs[sid] = thumb
+
+    # Fetch actual video count per source
+    count_res = await db.execute(
+        select(Video.source_id, func.count(Video.id))
+        .where(Video.source_id.in_(source_ids))
+        .group_by(Video.source_id)
+    )
+    actual_counts = dict(count_res.all())
+
+    return [
+        {
+            "source_id": s.id,
+            "source_type": s.source_type or "unknown",
+            "title": s.title or s.id,
+            "url": s.url,
+            "channel_title": s.channel_title,
+            "video_count": actual_counts.get(s.id, s.video_count or 0),
+            "created_at": s.created_at or datetime.utcnow(),
+            "last_indexed_at": s.last_indexed_at or datetime.utcnow(),
+            "status": s.status or "complete",
+            "thumbnail_url": first_thumbs.get(s.id),
+        }
+        for s in sources
+    ]
 
 
 async def delete_source_data(db: AsyncSession, source_id: str) -> None:
