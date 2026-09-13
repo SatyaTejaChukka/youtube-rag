@@ -59,6 +59,87 @@ export default function ChatWindow({ sourceId, onSelectSource }: Props) {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
+  async function streamAnswer(question: string, targetAssistantId: string) {
+    setLoading(true);
+
+    try {
+      await askQuestionStream(
+        question,
+        sourceId,
+        (token) => {
+          setLoading(false); // Safe to call directly in callback body
+          setMessages((current) => {
+            const exists = current.some((msg) => msg.id === targetAssistantId);
+            if (!exists) {
+              return [
+                ...current,
+                {
+                  id: targetAssistantId,
+                  role: 'assistant',
+                  content: token,
+                  timestamp: new Date(),
+                },
+              ];
+            } else {
+              return current.map((msg) =>
+                msg.id === targetAssistantId ? { ...msg, content: msg.content + token } : msg
+              );
+            }
+          });
+        },
+        (sources, meta) => {
+          setLoading(false);
+          setMessages((current) =>
+            current.map((msg) =>
+              msg.id === targetAssistantId
+                ? {
+                    ...msg,
+                    sources,
+                    retrievalMs: meta?.retrievalMs,
+                    model: meta?.model,
+                  }
+                : msg
+            )
+          );
+        },
+        (error) => {
+          setLoading(false);
+          const errorMsg = apiErrorMessage(error, 'Something went wrong retrieving an answer. Please try again.');
+          setMessages((current) => {
+            const exists = current.some((msg) => msg.id === targetAssistantId);
+            if (!exists) {
+              return [
+                ...current,
+                {
+                  id: targetAssistantId,
+                  role: 'assistant',
+                  content: errorMsg,
+                  timestamp: new Date(),
+                },
+              ];
+            } else {
+              return current.map((msg) =>
+                msg.id === targetAssistantId ? { ...msg, content: msg.content + `\n\n[Error: ${errorMsg}]` } : msg
+              );
+            }
+          });
+        }
+      );
+    } catch (error) {
+      setLoading(false);
+      const errorMsg = apiErrorMessage(error, 'Something went wrong retrieving an answer. Please try again.');
+      setMessages((current) => [
+        ...current,
+        {
+          id: targetAssistantId,
+          role: 'assistant',
+          content: errorMsg,
+          timestamp: new Date(),
+        },
+      ]);
+    }
+  }
+
   async function handleSend(text: string) {
     const question = text.trim();
     if (!question || loading) {
@@ -74,79 +155,46 @@ export default function ChatWindow({ sourceId, onSelectSource }: Props) {
         timestamp: new Date(),
       },
     ]);
-    setLoading(true);
 
     const assistantMsgId = newId();
-
-    try {
-      await askQuestionStream(
-        question,
-        sourceId,
-        (token) => {
-          setLoading(false); // Safe to call directly in callback body
-          setMessages((current) => {
-            const exists = current.some((msg) => msg.id === assistantMsgId);
-            if (!exists) {
-              return [
-                ...current,
-                {
-                  id: assistantMsgId,
-                  role: 'assistant',
-                  content: token,
-                  timestamp: new Date(),
-                },
-              ];
-            } else {
-              return current.map((msg) =>
-                msg.id === assistantMsgId ? { ...msg, content: msg.content + token } : msg
-              );
-            }
-          });
-        },
-        (sources) => {
-          setLoading(false);
-          setMessages((current) =>
-            current.map((msg) => (msg.id === assistantMsgId ? { ...msg, sources } : msg))
-          );
-        },
-        (error) => {
-          setLoading(false);
-          const errorMsg = apiErrorMessage(error, 'Something went wrong retrieving an answer. Please try again.');
-          setMessages((current) => {
-            const exists = current.some((msg) => msg.id === assistantMsgId);
-            if (!exists) {
-              return [
-                ...current,
-                {
-                  id: assistantMsgId,
-                  role: 'assistant',
-                  content: errorMsg,
-                  timestamp: new Date(),
-                },
-              ];
-            } else {
-              return current.map((msg) =>
-                msg.id === assistantMsgId ? { ...msg, content: msg.content + `\n\n[Error: ${errorMsg}]` } : msg
-              );
-            }
-          });
-        }
-      );
-    } catch (error) {
-      setLoading(false);
-      const errorMsg = apiErrorMessage(error, 'Something went wrong retrieving an answer. Please try again.');
-      setMessages((current) => [
-        ...current,
-        {
-          id: assistantMsgId,
-          role: 'assistant',
-          content: errorMsg,
-          timestamp: new Date(),
-        },
-      ]);
-    }
+    await streamAnswer(question, assistantMsgId);
   }
 
+  async function handleRegenerate(assistantId: string) {
+    if (loading) return;
+
+    // Locate the assistant message index and preceding user question
+    const msgIndex = messages.findIndex((m) => m.id === assistantId);
+    if (msgIndex === -1) return;
+
+    let question = '';
+    for (let i = msgIndex - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') {
+        question = messages[i].content;
+        break;
+      }
+    }
+
+    if (!question) return;
+
+    // Reset this assistant message and re-stream the answer
+    setMessages((current) =>
+      current.map((msg) =>
+        msg.id === assistantId
+          ? {
+              ...msg,
+              content: '',
+              sources: undefined,
+              retrievalMs: undefined,
+              model: undefined,
+              timestamp: new Date(),
+            }
+          : msg
+      )
+    );
+
+    await streamAnswer(question, assistantId);
+  }
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -157,7 +205,13 @@ export default function ChatWindow({ sourceId, onSelectSource }: Props) {
           ) : (
             <div className="space-y-6">
               {messages.map((message, index) => (
-                <MessageBubble key={message.id} message={message} index={index} onSelectSource={onSelectSource} />
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  index={index}
+                  onSelectSource={onSelectSource}
+                  onRegenerate={handleRegenerate}
+                />
               ))}
               {loading && <TypingIndicator />}
               <div ref={bottomRef} className="h-4" />
