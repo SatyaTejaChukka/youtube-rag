@@ -1,13 +1,11 @@
-import { Trash2 } from 'lucide-react';
-
-import { IconButton } from './ui/IconButton';
+import { ArrowLeftRight } from 'lucide-react';
 
 interface Props {
   sourceTitle: string;
-  onClear: () => void;
+  onSwitchSource: () => void;
 }
 
-export default function TopBar({ sourceTitle, onClear }: Props) {
+export default function TopBar({ sourceTitle, onSwitchSource }: Props) {
   return (
     <header
       className="z-30 flex h-14 shrink-0 items-center justify-between px-6"
@@ -28,14 +26,21 @@ export default function TopBar({ sourceTitle, onClear }: Props) {
           }}
         />
         <span className="shrink-0 text-sm text-[var(--text-secondary)]">Asking about</span>
-        <span className="line-clamp-1 max-w-xs truncate text-sm font-semibold text-[var(--text-primary)]" title={sourceTitle}>
+        <span className="line-clamp-1 max-w-md truncate text-sm font-semibold text-[var(--text-primary)]" title={sourceTitle}>
           {sourceTitle}
         </span>
       </div>
 
-      <IconButton onClick={onClear} title="Clear and load a different source" type="button" variant="danger">
-        <Trash2 size={15} />
-      </IconButton>
+      <button
+        onClick={onSwitchSource}
+        className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-white/10 hover:text-white transition-all shadow-sm"
+        title="Switch source or return to library"
+        type="button"
+      >
+        <ArrowLeftRight size={13} className="text-indigo-400" />
+        <span>Switch Source</span>
+      </button>
     </header>
   );
 }
+

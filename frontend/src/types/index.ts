@@ -27,6 +27,8 @@ export interface AskResponse {
   question: string;
   answer: string;
   sources: SourceReference[];
+  retrieval_ms?: number;
+  model?: string;
 }
 
 export interface Message {
@@ -35,6 +37,8 @@ export interface Message {
   content: string;
   sources?: SourceReference[];
   timestamp: Date;
+  retrievalMs?: number;
+  model?: string;
 }
 
 export type IngestSourceType = 'playlist' | 'channel' | 'channel_handle' | 'single_video' | 'multiple_videos';
@@ -92,3 +96,17 @@ export interface SourceSummary {
   last_indexed_at: string;
   videos: VideoSummary[];
 }
+
+export interface SourceListItem {
+  source_id: string;
+  source_type: string;
+  title: string;
+  url?: string;
+  channel_title?: string;
+  video_count: number;
+  created_at: string;
+  last_indexed_at: string;
+  status: string;
+  thumbnail_url?: string | null;
+}
+
