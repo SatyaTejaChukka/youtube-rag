@@ -1,5 +1,5 @@
 ---
-title: Youtube Rag Backend
+title: TubeRAG - YouTube Q&A
 emoji: 📽️
 colorFrom: indigo
 colorTo: blue
@@ -9,119 +9,142 @@ app_port: 7860
 
 # TubeRAG
 
-TubeRAG is an open-source, privacy-first Retrieval-Augmented Generation (RAG) application that allows you to ask natural language questions about any YouTube channel, playlist, or single video. It extracts transcripts, generates semantic embeddings, and provides highly accurate answers grounded entirely in the video content—complete with clickable source citations that jump straight to the exact timestamp in the video.
+TubeRAG is a privacy-first, open-source Retrieval-Augmented Generation (RAG) web application that enables users to ask natural language questions about any YouTube channel, playlist, or multiple separate video links. It extracts transcripts, indexes them with hybrid search techniques, and provides accurate answers grounded strictly in the video content—complete with clickable source citations that jump straight to the exact timestamp on YouTube.
 
-![TubeRAG Preview](https://via.placeholder.com/1000x500.png?text=TubeRAG+Preview)
+---
 
-## ✨ Key Features
+## ✨ Features
 
-- **Unified Source Ingestion**: Seamlessly index YouTube Channels (`@handle` or channel ID), Playlists, or individual video links through a single input.
-- **Privacy-First Hybrid BYOK**: No user accounts required. Bring Your Own Key (BYOK) for LLM inference (supports Groq and local Ollama). Keys are stored safely in your browser's IndexedDB and never saved to the backend database.
-- **Clickable Timestamp Citations**: Every answer includes detailed source cards. Click a source card to instantly open the YouTube video at the exact moment the information was spoken.
-- **Free-Tier Optimized Stack**: Engineered to run entirely on free or highly accessible tools:
-  - **yt-dlp**: For fast, API-key-less YouTube metadata extraction.
-  - **ChromaDB**: Local, open-source vector database.
-  - **SQLite**: Local relational database for metadata and sync states.
-  - **SentenceTransformers**: Fast, local embedding generation.
-- **Incremental Syncing**: Smart ingestion only processes new videos when you re-index a channel or playlist, saving time and compute resources.
-- **Fully Dockerized**: Spin up the entire application locally with a single `docker compose up` command.
+### 1. Hybrid Search (Vector + Keyword)
+Combines **ChromaDB dense vector similarity search** (for conceptual meaning and semantic matches) with a **SQLite FTS5 (Full-Text Search) keyword index** (for exact code snippets, acronyms, dates, and names). Results are combined using **Reciprocal Rank Fusion (RRF)** to produce highly accurate rankings.
 
-## 🏗️ Architecture
+### 2. Parent-Child Chunk Retrieval
+* **Child Chunks (~150 tokens)**: Small, granular chunks optimized for precise vector matching in the search database.
+* **Parent Context Spans (~700 tokens)**: Large, contiguous context spans. When a child chunk matches the query, the retriever expands the window to fetch its surrounding parent block, providing the LLM with sufficient context for high-quality, comprehensive answers.
 
-- **Frontend**: React 19, TypeScript, TailwindCSS v4, Vite, Dexie.js (for secure local key storage).
-- **Backend**: Python 3.11, FastAPI, SQLAlchemy (Async), yt-dlp.
-- **AI/ML**:
-  - Embedding Model: `sentence-transformers` (runs locally).
-  - LLM Provider: Groq (via API) or Ollama (fully local).
-  - Vector Store: ChromaDB.
+### 3. Integrated Local Re-ranking
+Supports a two-stage retrieval pipeline with a UI setting to toggle between:
+* **None (Fastest)**: Bypasses the re-ranking step for instant execution.
+* **FlashRank (Local CPU)**: Uses an ultra-lightweight ONNX-quantized cross-encoder model (`ms-marco-MiniLM-L-6-v2`, ~15MB) running directly on the server's CPU with low latency (~100ms) and no external API keys.
+
+### 4. Granular Progress Tracking & Parallel Ingestion
+* **Concurrent Ingestion**: Resolves and indexes multiple YouTube URLs in parallel (using `asyncio` with a semaphore limit of 3 to avoid YouTube IP bans).
+* **Granular UI Feedback**: Displays real-time individual progress rows (with thumbnails, titles, and states: `queued` → `downloading` → `embedding` → `completed`/`skipped`/`failed`) for all videos in a batch.
+
+### 5. Smart Anti-Blocking & Cookie Support
+Integrates standard Netscape cookie files (`cookies.txt` or `YT_COOKIES` env variable) to impersonate browser sessions and bypass YouTube **HTTP 429: Too Many Requests** blocks when indexing long playlists or channels.
+
+---
+
+## 🏗️ Architecture & Stack
+
+```
+   ┌──────────────────────────────────────────────────────────┐
+   │                       WEB BROWSER                        │
+   │  ┌────────────────────────┐    ┌──────────────────────┐  │
+   │  │ React 19 / Vite SPA    │◄──►│ IndexedDB (Dexie.js) │  │
+   │  │ (Chat UI & Progress)   │    │ (API Keys & Settings)│  │
+   │  └────────────────────────┘    └──────────────────────┘  │
+   └───────────────▲──────────────────────────────────────────┘
+                   │ HTTPS API / SSE Stream
+   ┌───────────────▼──────────────────────────────────────────┐
+   │                    BACKEND (Docker)                      │
+   │  ┌────────────────────────┐    ┌──────────────────────┐  │
+   │  │ FastAPI Server         │◄──►│ SentenceTransformers │  │
+   │  │ (routers/ingest, ask)  │    │ (Local Embeddings)   │  │
+   │  └───────────▲────────────┘    └──────────────────────┘  │
+   │              │ SQLAlchemy Async                          │
+   │  ┌───────────▼────────────┐    ┌──────────────────────┐  │
+   │  │ SQLite Database        │◄──►│ ChromaDB             │  │
+   │  │ (FTS5 Index & Metadata)│    │ (Vector Store)       │  │
+   │  └────────────────────────┘    └──────────────────────┘  │
+   └──────────────────────────────────────────────────────────┘
+```
+
+* **Frontend**: React 19, TypeScript, Vanilla CSS Custom Design, Vite, Dexie.js (for secure, browser-only API key storage).
+* **Backend**: Python 3.11, FastAPI, SQLAlchemy Async, SQLite (Relational Store + FTS5 Indexing), yt-dlp, tiktoken.
+* **AI & NLP**: `sentence-transformers` (runs locally for embeddings), `flashrank` (ONNX reranker on CPU), Groq API / local Ollama (for generation).
+
+---
 
 ## 🚀 Getting Started
 
-The easiest way to run TubeRAG is using Docker. This ensures all dependencies (like `ffmpeg` for `yt-dlp` and `chromadb` requirements) are perfectly configured.
+The easiest way to run TubeRAG locally is using Docker. This ensures all system packages (like `ffmpeg` for yt-dlp and compilers for ChromaDB) are configured correctly.
 
 ### Prerequisites
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine + Docker Compose)
-- A [Groq API Key](https://console.groq.com/keys) (Optional, if using BYOK in the browser, but recommended for server demo mode).
+* [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+* A [Groq API Key](https://console.groq.com/keys)
 
-### 1. Run with Docker (Recommended)
+### Quickstart with Docker
 
-1. Clone the repository:
+1. **Clone the repository**:
    ```bash
    git clone https://github.com/yourusername/youtube-rag.git
    cd youtube-rag
    ```
 
-2. (Optional) Set up a `.env` file for Demo Mode:
+2. **(Optional) Setup Environment Variables**:
+   Create a `.env` file inside the `backend` folder:
    ```bash
    cp backend/.env.example backend/.env
-   # Edit backend/.env and add GROQ_API_KEY=gsk_...
    ```
+   Edit `backend/.env` to include your default credentials (e.g. `GROQ_API_KEY`).
 
-3. Start the application:
+3. **Start the application**:
    ```bash
    docker compose up -d --build
    ```
 
-4. Open the application in your browser:
-   **http://localhost:5173**
+4. **Access the application**:
+   Open **[http://localhost:5173](http://localhost:5173)** in your browser.
 
-*(Note: The first ingestion might take a moment as the backend downloads the local embedding model).*
+> [!NOTE]
+> The very first video ingestion will take a moment longer as the backend downloads the `BAAI/bge-small-en-v1.5` sentence-transformer model weights.
 
-### 2. Run Locally (Development)
-
-#### Backend Setup
-```bash
-cd backend
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env      # Add your keys
-python run.py
-```
-*The API will be available at `http://localhost:8000`*
-
-#### Frontend Setup
-```bash
-cd frontend
-npm install
-npm run dev
-```
-*The UI will be available at `http://localhost:5173`*
+---
 
 ## 💡 Usage Guide
 
-### 1. Configure Your AI Provider
-Click the **Settings (Gear Icon)** in the top right of the sidebar.
-- **Groq**: Select Groq and paste your API key. It will be securely stored in your browser.
-- **Ollama**: Select Ollama to use local LLMs (ensure Ollama is running and accessible to the backend).
+### 1. Configure Settings
+Click the **Settings (Gear Icon)** in the sidebar:
+* **AI Provider**: Choose **Groq** (paste your API key) or **Ollama** (for fully offline local execution).
+* **Reranker Mode**: Select **None (Fastest)** or **FlashRank (Local CPU)**.
+* **Groq API Key Link**: If you don't have a Groq key, click the direct link at the bottom of the Settings modal to generate one instantly.
 
-### 2. Index a Source
-Paste a YouTube link into the sidebar input. Supported formats include:
-- Channel Handle: `https://youtube.com/@freecodecamp`
-- Playlist: `https://youtube.com/playlist?list=PL...`
-- Single Video: `https://youtube.com/watch?v=...`
+### 2. Index YouTube Content
+Paste one or more links into the sidebar input field:
+* **Channel**: `https://youtube.com/@freecodecamp` (indexes channel videos).
+* **Playlist**: `https://youtube.com/playlist?list=PL...`
+* **Single Video**: `https://youtube.com/watch?v=...`
+* **Multiple Batch Links**: Paste multiple links separated by line breaks or commas.
+Click **Index Source** and monitor real-time, per-video progress.
 
-Click **Index Source**. The backend will extract transcripts, chunk them, generate embeddings, and store them locally.
+### 3. Ask Questions & Citations
+Select an indexed source in the sidebar and chat with your video library. TubeRAG returns responses token-by-token using **Server-Sent Events (SSE)**.
+* Click any citation card under **Referenced in** to open the video on YouTube at the exact timestamp where the reference was spoken.
+* If a question cannot be resolved by the transcript excerpts, the system gracefully informs you and hides the reference list.
 
-### 3. Ask Questions
-Once indexed, the source will appear in the sidebar. Select it, and ask questions like:
-- *"What are the main topics covered?"*
-- *"Summarize the explanation of gradient descent."*
-- *"What did the creator say about error handling?"*
+---
 
-TubeRAG will retrieve the most relevant transcript chunks and synthesize an answer grounded strictly in the video content.
+## 🔒 Security & Privacy (BYOK)
 
-## 🔒 Data & Privacy (Hybrid BYOK)
+* **No Server Storage of Keys**: API keys entered in the Settings modal are stored strictly inside your browser's IndexedDB. They are transmitted dynamically in request headers (`X-API-Key`) and are **never** saved to the backend database or logs.
+* **Server Data Directory**: Vector indexes (`chroma_db`) and metadata (`app.db`) reside locally on the host server.
 
-TubeRAG is built to respect your privacy:
-- **Server Storage**: Transcripts, metadata, and embeddings are stored locally on the server/machine running the backend (in `chroma_db` and `app.db`).
-- **Browser Storage**: API keys, UI themes, and chat history remain strictly on your device (using `IndexedDB`).
-- User API keys sent via request headers are **never logged, saved, or persisted** by the backend. 
+---
 
-## 🤝 Contributing
+## 🔧 Developer Configuration
 
-Contributions are welcome! Please feel free to submit a Pull Request. For major architectural changes, please open an issue first to discuss what you would like to change.
+Backend settings can be configured via environment variables in `backend/.env`:
 
-## 📄 License
+| Variable | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `LLM_PROVIDER` | `str` | `"groq"` | Default LLM provider (`groq` or `ollama`) |
+| `GROQ_API_KEY` | `str` | `""` | Server-wide default Groq API Key |
+| `GROQ_MODEL` | `str` | `"llama-3.1-8b-instant"` | Groq Model version |
+| `OLLAMA_BASE_URL` | `str` | `"http://localhost:11434"` | Address of the local Ollama instance |
+| `EMBEDDING_MODEL`| `str` | `"BAAI/bge-small-en-v1.5"` | Local SentenceTransformer model |
+| `SQLITE_DB_PATH` | `str` | `"./app.db"` | Relational database path |
+| `CHROMA_PERSIST_DIR`| `str` | `"./chroma_db"` | Vector database directory |
 
-[MIT License](LICENSE)
+---

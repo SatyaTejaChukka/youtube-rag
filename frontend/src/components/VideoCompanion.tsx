@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { X, Search, ChevronDown, Film, Loader2 } from 'lucide-react';
+import {
+  X,
+  Search,
+  ChevronDown,
+  Film,
+  Loader2,
+  PictureInPicture2,
+  Maximize2,
+  ChevronUp,
+} from 'lucide-react';
 
 import { getVideoChunks, getSources } from '../api/client';
 import type { ActiveVideo, VideoChunk, VideoSummary } from '../types';
@@ -9,9 +18,22 @@ interface Props {
   activeVideo: ActiveVideo;
   onClose: () => void;
   onChangeVideo: (video: ActiveVideo) => void;
+  isPip: boolean;
+  onTogglePip: () => void;
+  width?: number;
+  isResizing?: boolean;
 }
 
-export default function VideoCompanion({ sourceId, activeVideo, onClose, onChangeVideo }: Props) {
+export default function VideoCompanion({
+  sourceId,
+  activeVideo,
+  onClose,
+  onChangeVideo,
+  isPip,
+  onTogglePip,
+  width = 420,
+  isResizing = false,
+}: Props) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   // Track what's actually loaded in the iframe to avoid unnecessary reloads
@@ -24,6 +46,9 @@ export default function VideoCompanion({ sourceId, activeVideo, onClose, onChang
   const [searchQuery, setSearchQuery] = useState('');
   const [activeChunkIndex, setActiveChunkIndex] = useState<number | null>(null);
   const activeChunkRef = useRef<HTMLButtonElement>(null);
+
+  // PiP mode: option to expand full transcript drawer in floating mode
+  const [pipShowTranscript, setPipShowTranscript] = useState(false);
 
   // Player time tracking (from YouTube postMessage API)
   const [playerCurrentTime, setPlayerCurrentTime] = useState(0);
@@ -131,6 +156,12 @@ export default function VideoCompanion({ sourceId, activeVideo, onClose, onChang
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoChunkIndex]);
 
+  // Active chunk object
+  const activeChunk = useMemo(() => {
+    if (activeChunkIndex === null) return null;
+    return chunks.find((c) => c.chunk_index === activeChunkIndex) || null;
+  }, [chunks, activeChunkIndex]);
+
   // ── Transcript chunk click (user-initiated) ───────────────────────────
   function handleChunkClick(chunk: VideoChunk) {
     scrollBehaviorRef.current = 'center'; // scroll user's choice into center view
@@ -158,88 +189,204 @@ export default function VideoCompanion({ sourceId, activeVideo, onClose, onChang
     ? chunks.filter((c) => c.text.toLowerCase().includes(searchQuery.toLowerCase()))
     : chunks;
 
-  return (
-    <aside
-      className="relative z-10 flex shrink-0 flex-col overflow-hidden"
-      style={{
-        width: '360px',
-        borderLeft: '1px solid var(--border-subtle)',
-        background: 'var(--bg-surface)',
-        animation: 'panelSlideIn 0.35s cubic-bezier(0.22,1,0.36,1) both',
-      }}
-    >
-      {/* ── Header ── */}
-      <header
-        className="flex h-14 shrink-0 items-center gap-2.5 px-4"
-        style={{ borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}
+  // ──────────────────────────────────────────────────────────────────────────
+  // FLOATING PICTURE-IN-PICTURE (PiP) MODE
+  // ──────────────────────────────────────────────────────────────────────────
+  if (isPip) {
+    return (
+      <aside
+        className="fixed bottom-6 right-6 z-40 w-84 md:w-96 rounded-2xl border border-white/15 bg-[#0C0D14]/95 shadow-[0_20px_50px_rgba(0,0,0,0.85)] backdrop-blur-2xl overflow-hidden flex flex-col transition-all duration-300 animate-in zoom-in-95"
+        style={{ border: '1px solid rgba(255, 255, 255, 0.12)' }}
       >
-        <Film size={14} className="shrink-0 text-[var(--accent-400)]" />
-        <span
-          className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--text-primary)]"
-          title={activeVideo.videoTitle}
-        >
-          {activeVideo.videoTitle}
-        </span>
-        <button
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-white/[0.06] hover:text-[var(--text-primary)]"
-          onClick={onClose}
-          title="Close companion"
-          type="button"
-        >
-          <X size={14} />
-        </button>
-      </header>
+        {/* Compact PiP Header */}
+        <header className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.08] bg-white/[0.03] px-3">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 mr-2">
+            <Film size={12} className="shrink-0 text-indigo-400" />
+            <span
+              className="truncate text-xs font-medium text-white/90"
+              title={activeVideo.videoTitle}
+            >
+              {activeVideo.videoTitle}
+            </span>
+          </div>
 
-      {/* ── YouTube iframe ── */}
-      <div className="shrink-0" style={{ background: '#000' }}>
-        <div style={{ position: 'relative', paddingTop: '56.25%' }}>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={onTogglePip}
+              title="Dock to side pane"
+              type="button"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-white/60 hover:bg-white/[0.08] hover:text-white transition-colors"
+            >
+              <Maximize2 size={13} />
+            </button>
+            <button
+              onClick={onClose}
+              title="Close player"
+              type="button"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-white/60 hover:bg-white/[0.08] hover:text-white transition-colors"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </header>
+
+        {/* Video Player */}
+        <div className="relative shrink-0 bg-black pt-[56.25%]">
           {iframeSrc && (
             <iframe
               ref={iframeRef}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
               src={iframeSrc}
-              style={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                border: 'none',
-              }}
+              className="absolute inset-0 h-full w-full border-0"
               title={activeVideo.videoTitle}
             />
           )}
         </div>
+
+        {/* Live Transcript Ticker / Subtitle */}
+        <div className="border-t border-white/[0.08] bg-white/[0.02] p-2.5">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-0.5 h-3">
+                <span className="w-0.5 h-2 bg-indigo-400 rounded-full animate-pulse" />
+                <span className="w-0.5 h-3 bg-cyan-400 rounded-full animate-pulse" />
+                <span className="w-0.5 h-1.5 bg-indigo-400 rounded-full animate-pulse" />
+              </div>
+              <span className="text-[10px] font-mono text-white/40 uppercase tracking-wider">
+                {activeChunk ? activeChunk.timestamp_label : 'Syncing'}
+              </span>
+            </div>
+
+            <button
+              onClick={() => setPipShowTranscript(!pipShowTranscript)}
+              className="inline-flex items-center gap-1 text-[10px] text-white/50 hover:text-white/80 transition-colors"
+              type="button"
+            >
+              <span>{pipShowTranscript ? 'Hide' : 'Full Transcript'}</span>
+              {pipShowTranscript ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
+            </button>
+          </div>
+
+          <p className="text-[11px] text-white/80 line-clamp-2 italic leading-relaxed">
+            {activeChunk ? `"${activeChunk.text}"` : 'Audio transcript will highlight here as video plays.'}
+          </p>
+        </div>
+
+        {/* Collapsible Transcript List Drawer in PiP */}
+        {pipShowTranscript && (
+          <div className="max-h-48 overflow-y-auto border-t border-white/[0.08] bg-black/40 p-2 space-y-1">
+            {chunks.map((chunk) => {
+              const isActive = chunk.chunk_index === activeChunkIndex;
+              return (
+                <button
+                  key={chunk.chunk_index}
+                  ref={isActive ? activeChunkRef : undefined}
+                  onClick={() => handleChunkClick(chunk)}
+                  type="button"
+                  className={`w-full flex items-start gap-2 p-1.5 rounded-lg text-left transition-all ${
+                    isActive
+                      ? 'border border-indigo-500/40 bg-indigo-500/15 text-white'
+                      : 'border border-transparent text-white/60 hover:bg-white/5 hover:text-white/80'
+                  }`}
+                >
+                  <span className="text-[9px] font-mono text-indigo-400 shrink-0">
+                    {chunk.timestamp_label}
+                  </span>
+                  <span className="text-[10px] line-clamp-2 leading-tight">
+                    {chunk.text}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </aside>
+    );
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // DOCKED SIDE-PANE MODE (DEFAULT)
+  // ──────────────────────────────────────────────────────────────────────────
+  return (
+    <aside
+      className="relative z-10 flex shrink-0 flex-col overflow-hidden h-full border-l border-white/[0.08] bg-[#0c0d14]/95 backdrop-blur-xl"
+      style={{
+        width: `${width}px`,
+        animation: 'panelSlideIn 0.35s cubic-bezier(0.22,1,0.36,1) both',
+      }}
+    >
+      {/* ── Header ── */}
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2.5 px-4 border-b border-white/[0.08] bg-white/[0.02]">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <Film size={15} className="shrink-0 text-indigo-400" />
+          <span
+            className="truncate text-[13px] font-semibold text-white/95"
+            title={activeVideo.videoTitle}
+          >
+            {activeVideo.videoTitle}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/50 transition-colors hover:bg-white/[0.08] hover:text-white"
+            onClick={onTogglePip}
+            title="Picture in Picture"
+            type="button"
+          >
+            <PictureInPicture2 size={15} />
+          </button>
+          <button
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/50 transition-colors hover:bg-white/[0.08] hover:text-white"
+            onClick={onClose}
+            title="Close companion"
+            type="button"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      </header>
+
+      {/* ── YouTube iframe ── */}
+      <div className="shrink-0 bg-black relative" style={{ paddingTop: '56.25%' }}>
+        {iframeSrc && (
+          <iframe
+            ref={iframeRef}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            src={iframeSrc}
+            className={`absolute inset-0 h-full w-full border-0 ${isResizing ? 'pointer-events-none' : ''}`}
+            title={activeVideo.videoTitle}
+          />
+        )}
       </div>
 
       {/* ── Video Selector ── */}
       {videos.length > 1 && (
-        <div className="shrink-0 px-3 py-2.5" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+        <div className="shrink-0 px-3 py-2.5 border-b border-white/[0.08] bg-white/[0.01]">
           <div className="relative">
             <button
-              className="flex w-full items-center gap-2 rounded-[8px] border border-white/8 bg-[var(--bg-elevated)] px-3 py-2 text-left transition-colors hover:border-white/14"
+              className="flex w-full items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-left transition-colors hover:border-white/15"
               onClick={() => setSelectorOpen((o) => !o)}
               type="button"
             >
-              <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-secondary)]">
+              <span className="min-w-0 flex-1 truncate text-xs text-white/70">
                 {activeVideo.videoTitle}
               </span>
               <ChevronDown
-                size={12}
-                className={`shrink-0 text-[var(--text-muted)] transition-transform ${selectorOpen ? 'rotate-180' : ''}`}
+                size={13}
+                className={`shrink-0 text-white/40 transition-transform ${selectorOpen ? 'rotate-180' : ''}`}
               />
             </button>
 
             {selectorOpen && (
-              <div
-                className="absolute left-0 right-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-[10px] border border-white/8 shadow-[0_8px_32px_rgba(0,0,0,0.5)]"
-                style={{ background: 'var(--bg-overlay)' }}
-              >
+              <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-52 overflow-y-auto rounded-xl border border-white/10 bg-[#12131C] shadow-[0_12px_40px_rgba(0,0,0,0.8)] backdrop-blur-xl">
                 {videos.map((v) => (
                   <button
                     key={v.video_id}
-                    className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-white/[0.04] ${
-                      v.video_id === activeVideo.videoId ? 'text-[var(--accent-300)]' : 'text-[var(--text-secondary)]'
+                    className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06] ${
+                      v.video_id === activeVideo.videoId ? 'text-indigo-300 bg-indigo-500/10' : 'text-white/70'
                     }`}
                     onClick={() => handleVideoSelect(v)}
                     type="button"
@@ -247,11 +394,11 @@ export default function VideoCompanion({ sourceId, activeVideo, onClose, onChang
                     {v.thumbnail_url && (
                       <img
                         alt=""
-                        className="h-[30px] w-[52px] shrink-0 rounded-[4px] object-cover opacity-80"
+                        className="h-8 w-14 shrink-0 rounded-md object-cover opacity-80"
                         src={v.thumbnail_url}
                       />
                     )}
-                    <span className="line-clamp-2 text-[11px] leading-snug">{v.title}</span>
+                    <span className="line-clamp-2 text-xs leading-snug">{v.title}</span>
                   </button>
                 ))}
               </div>
@@ -261,19 +408,25 @@ export default function VideoCompanion({ sourceId, activeVideo, onClose, onChang
       )}
 
       {/* ── Transcript Header + Search ── */}
-      <div
-        className="shrink-0 px-3 pb-2 pt-3"
-        style={{ borderBottom: '1px solid var(--border-subtle)' }}
-      >
-        <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.15em] text-[var(--text-muted)]">
-          Transcript
-        </p>
-        <div className="flex items-center gap-2 rounded-[8px] border border-white/8 bg-[var(--bg-elevated)] px-2.5 py-1.5">
-          <Search size={11} className="shrink-0 text-[var(--text-muted)]" />
+      <div className="shrink-0 px-3.5 pb-2.5 pt-3 border-b border-white/[0.08] bg-white/[0.01]">
+        <div className="flex items-center justify-between mb-2">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-white/40">
+            Interactive Transcript
+          </p>
+          {activeChunk && (
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[10px] font-mono">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Live Sync</span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 focus-within:border-indigo-500/50 transition-colors">
+          <Search size={12} className="shrink-0 text-white/40" />
           <input
-            className="flex-1 bg-transparent text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            className="flex-1 bg-transparent text-xs text-white placeholder:text-white/30 focus:outline-none"
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search transcript..."
+            placeholder="Search within spoken transcript..."
             type="text"
             value={searchQuery}
           />
@@ -283,52 +436,64 @@ export default function VideoCompanion({ sourceId, activeVideo, onClose, onChang
       {/* ── Transcript List ── */}
       <div className="flex-1 overflow-y-auto">
         {chunksLoading && (
-          <div className="flex items-center justify-center gap-2 py-8 text-[var(--text-muted)]">
-            <Loader2 size={14} className="animate-spin" />
-            <span className="text-[11px]">Loading transcript…</span>
+          <div className="flex items-center justify-center gap-2 py-10 text-white/40">
+            <Loader2 size={15} className="animate-spin text-indigo-400" />
+            <span className="text-xs">Loading transcript passages…</span>
           </div>
         )}
 
         {!chunksLoading && chunks.length === 0 && (
-          <p className="px-4 py-6 text-center text-[11px] italic text-[var(--text-muted)]">
+          <p className="px-4 py-8 text-center text-xs italic text-white/40">
             No transcript available for this video.
           </p>
         )}
 
         {!chunksLoading && filteredChunks.length === 0 && chunks.length > 0 && (
-          <p className="px-4 py-6 text-center text-[11px] italic text-[var(--text-muted)]">
-            No results for "{searchQuery}"
+          <p className="px-4 py-8 text-center text-xs italic text-white/40">
+            No matching transcript sections for "{searchQuery}"
           </p>
         )}
 
         {!chunksLoading && filteredChunks.length > 0 && (
-          <div className="space-y-0.5 p-2">
+          <div className="space-y-1 p-2.5">
             {filteredChunks.map((chunk) => {
               const isActive = chunk.chunk_index === activeChunkIndex;
               return (
                 <button
                   key={chunk.chunk_index}
                   ref={isActive ? activeChunkRef : undefined}
-                  className={`group flex w-full items-start gap-2.5 rounded-[8px] px-2.5 py-2.5 text-left transition-all duration-150 ${
+                  className={`group flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-all duration-150 ${
                     isActive
-                      ? 'border border-indigo-500/30 bg-indigo-500/10'
-                      : 'border border-transparent hover:border-white/5 hover:bg-white/[0.03]'
+                      ? 'border border-indigo-500/50 bg-indigo-500/15 shadow-[0_0_15px_rgba(99,102,241,0.12)]'
+                      : 'border border-transparent hover:border-white/[0.06] hover:bg-white/[0.03]'
                   }`}
                   onClick={() => handleChunkClick(chunk)}
                   type="button"
                 >
+                  <div className="flex flex-col items-center gap-1 mt-0.5 shrink-0">
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[9px] font-semibold transition-colors ${
+                        isActive
+                          ? 'bg-indigo-500/40 text-indigo-200 border border-indigo-500/30'
+                          : 'bg-white/[0.06] text-white/50 group-hover:bg-white/10 group-hover:text-white/80'
+                      }`}
+                    >
+                      {chunk.timestamp_label}
+                    </span>
+
+                    {/* Equalizer animation when active */}
+                    {isActive && (
+                      <div className="flex items-end gap-0.5 h-2.5">
+                        <span className="w-0.5 h-2 bg-indigo-400 rounded-full animate-[pulse_0.8s_ease-in-out_infinite]" />
+                        <span className="w-0.5 h-3 bg-cyan-400 rounded-full animate-[pulse_0.6s_ease-in-out_infinite]" />
+                        <span className="w-0.5 h-1.5 bg-indigo-400 rounded-full animate-[pulse_1.0s_ease-in-out_infinite]" />
+                      </div>
+                    )}
+                  </div>
+
                   <span
-                    className={`mt-0.5 shrink-0 rounded-[4px] px-1.5 py-0.5 font-mono text-[9px] font-medium ${
-                      isActive
-                        ? 'bg-indigo-500/30 text-[var(--accent-300)]'
-                        : 'bg-white/[0.06] text-[var(--text-muted)] group-hover:bg-white/[0.08] group-hover:text-[var(--accent-400)]'
-                    }`}
-                  >
-                    {chunk.timestamp_label}
-                  </span>
-                  <span
-                    className={`line-clamp-3 text-[11px] leading-relaxed transition-colors ${
-                      isActive ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
+                    className={`line-clamp-3 text-xs leading-relaxed transition-colors ${
+                      isActive ? 'text-white font-medium' : 'text-white/70 group-hover:text-white/90'
                     }`}
                   >
                     {chunk.text}
