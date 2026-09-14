@@ -9,6 +9,10 @@ export interface UserSettings {
   id: string; // usually 'default'
   provider: string;
   theme: string;
+  reranker?: string;
+  model?: string;
+  temperature?: number;
+  topK?: number;
 }
 
 export interface ChatSession {

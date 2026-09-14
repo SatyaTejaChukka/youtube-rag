@@ -53,6 +53,8 @@ class AskResponse(BaseModel):
     answer: str
     sources: list[SourceReference]
     question: str
+    retrieval_ms: Optional[int] = None
+    model: Optional[str] = None
 
 
 class VideoSummary(BaseModel):
@@ -72,3 +74,29 @@ class SourceSummary(BaseModel):
     created_at: datetime
     last_indexed_at: datetime
     videos: list[VideoSummary]
+
+
+class SourceListItem(BaseModel):
+    source_id: str
+    source_type: str
+    title: str
+    url: Optional[str] = None
+    channel_title: Optional[str] = None
+    video_count: int
+    created_at: Optional[datetime] = None
+    last_indexed_at: Optional[datetime] = None
+    status: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+
+
+class TestConnectionRequest(BaseModel):
+    provider: str = "groq"
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+
+
+class TestConnectionResponse(BaseModel):
+    status: str
+    latency_ms: Optional[int] = None
+    message: str
+

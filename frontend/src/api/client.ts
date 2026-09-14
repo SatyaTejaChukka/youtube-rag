@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 import { db } from '../db';
-import type { AskResponse, IngestRequest, IngestResponse, IngestProgress, SourceSummary, SourceReference, VideoChunk } from '../types';
+import type { AskResponse, IngestRequest, IngestResponse, IngestProgress, SourceListItem, SourceSummary, SourceReference, VideoChunk } from '../types';
 
 const getBaseURL = () => {
   const url = import.meta.env.VITE_API_URL;
@@ -20,9 +20,20 @@ const api = axios.create({
 api.interceptors.request.use(async (config) => {
   const defaultSettings = await db.settings.get('default');
   const provider = defaultSettings?.provider || 'groq';
+  const reranker = defaultSettings?.reranker || 'none';
   const keyRecord = await db.keys.get(provider);
   
   config.headers['X-Provider'] = provider;
+  config.headers['X-Reranker'] = reranker;
+  if (defaultSettings?.topK) {
+    config.headers['X-Top-K'] = String(defaultSettings.topK);
+  }
+  if (defaultSettings?.model) {
+    config.headers['X-Model'] = defaultSettings.model;
+  }
+  if (defaultSettings?.temperature !== undefined) {
+    config.headers['X-Temperature'] = String(defaultSettings.temperature);
+  }
   if (keyRecord?.apiKey) {
     config.headers['X-API-Key'] = keyRecord.apiKey;
   }
@@ -51,18 +62,29 @@ export async function askQuestionStream(
   question: string,
   sourceId: string,
   onChunk: (token: string) => void,
-  onDone: (sources: SourceReference[]) => void,
+  onDone: (sources: SourceReference[], meta?: { retrievalMs?: number; model?: string }) => void,
   onError: (error: any) => void
 ): Promise<void> {
   try {
     const defaultSettings = await db.settings.get('default');
     const provider = defaultSettings?.provider || 'groq';
+    const reranker = defaultSettings?.reranker || 'none';
     const keyRecord = await db.keys.get(provider);
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'X-Provider': provider,
+      'X-Reranker': reranker,
     };
+    if (defaultSettings?.topK) {
+      headers['X-Top-K'] = String(defaultSettings.topK);
+    }
+    if (defaultSettings?.model) {
+      headers['X-Model'] = defaultSettings.model;
+    }
+    if (defaultSettings?.temperature !== undefined) {
+      headers['X-Temperature'] = String(defaultSettings.temperature);
+    }
     if (keyRecord?.apiKey) {
       headers['X-API-Key'] = keyRecord.apiKey;
     }
@@ -114,7 +136,10 @@ export async function askQuestionStream(
             onChunk(parsed.token);
           }
           if (parsed.done) {
-            onDone(parsed.sources || []);
+            onDone(parsed.sources || [], {
+              retrievalMs: parsed.retrieval_ms,
+              model: parsed.model,
+            });
           }
         } catch (e) {
           console.warn('Failed to parse SSE line:', line, e);
@@ -124,6 +149,11 @@ export async function askQuestionStream(
   } catch (err: any) {
     onError(err);
   }
+}
+
+export async function listSources(): Promise<SourceListItem[]> {
+  const { data } = await api.get<SourceListItem[]>('/sources/');
+  return data;
 }
 
 export async function getSources(sourceId: string): Promise<SourceSummary> {
@@ -158,5 +188,24 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
     return error.message;
   }
   return fallback;
+}
+
+export interface TestConnectionResult {
+  status: 'ok' | 'error';
+  latency_ms?: number;
+  message: string;
+}
+
+export async function testConnection(
+  provider: string,
+  apiKey?: string,
+  model?: string
+): Promise<TestConnectionResult> {
+  const { data } = await api.post<TestConnectionResult>('/health/test-connection', {
+    provider,
+    api_key: apiKey,
+    model,
+  });
+  return data;
 }
 

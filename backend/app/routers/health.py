@@ -1,6 +1,9 @@
 from typing import Any
+import time
 from fastapi import APIRouter
+import httpx
 from app.config import settings
+from app.models.api_models import TestConnectionRequest, TestConnectionResponse
 
 router = APIRouter()
 
@@ -11,6 +14,64 @@ async def health_check() -> dict[str, Any]:
         "status": "ok",
         "has_groq_api_key": bool(settings.groq_api_key)
     }
+
+
+@router.post("/health/test-connection", response_model=TestConnectionResponse)
+async def test_connection(req: TestConnectionRequest) -> TestConnectionResponse:
+    provider = req.provider.lower().strip()
+    
+    if provider == "groq":
+        api_key = (req.api_key or "").strip() or settings.groq_api_key
+        if not api_key:
+            return TestConnectionResponse(
+                status="error",
+                message="No Groq API key provided. Please enter an API key."
+            )
+        try:
+            t0 = time.perf_counter()
+            from groq import AsyncGroq
+            client = AsyncGroq(api_key=api_key, timeout=8.0)
+            await client.models.list()
+            latency = int((time.perf_counter() - t0) * 1000)
+            return TestConnectionResponse(
+                status="ok",
+                latency_ms=latency,
+                message="Connected to Groq successfully"
+            )
+        except Exception as e:
+            return TestConnectionResponse(
+                status="error",
+                message=f"Groq connection failed: {e}"
+            )
+
+    elif provider == "ollama":
+        base_url = settings.ollama_base_url.rstrip("/")
+        tags_url = f"{base_url}/api/tags"
+        try:
+            t0 = time.perf_counter()
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                res = await client.get(tags_url)
+                if 200 <= res.status_code < 300:
+                    latency = int((time.perf_counter() - t0) * 1000)
+                    return TestConnectionResponse(
+                        status="ok",
+                        latency_ms=latency,
+                        message="Connected to Ollama successfully"
+                    )
+                return TestConnectionResponse(
+                    status="error",
+                    message=f"Ollama returned HTTP {res.status_code}"
+                )
+        except Exception as e:
+            return TestConnectionResponse(
+                status="error",
+                message=f"Could not connect to Ollama at {base_url}: {e}"
+            )
+
+    return TestConnectionResponse(
+        status="error",
+        message=f"Unsupported provider: {req.provider}"
+    )
 
 
 
